@@ -62,6 +62,11 @@ def select_year(verification, arxiv_year=None):
     ):
         return str(arxiv_year), "arXiv original submission"
 
+    # GROBID reports one date without saying which kind it is.
+    year = verification.get("publication_year", "")
+    if isinstance(year, str) and re.fullmatch(r"\d{4}", year.strip()):
+        return year.strip(), "Publication date (type not identified)"
+
     return "", "Not established"
 
 

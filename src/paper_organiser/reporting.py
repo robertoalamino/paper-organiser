@@ -88,11 +88,13 @@ def create_review_table(
         if uses_arxiv_year:
             evidence = analysis.get("arxiv_stamp") or ""
 
-        uses_ocr_evidence = (
-            not uses_arxiv_year
-            and analysis.get("verification_text_source") == "first-page OCR"
-            and bool(evidence)
-        )
+        # These sources cannot be checked against the PDF's extracted text.
+        external_source = {
+            "first-page OCR": "Cited from first-page OCR",
+            "Crossref": "From the Crossref record",
+        }.get(analysis.get("verification_text_source"))
+        if uses_arxiv_year or not evidence:
+            external_source = None
 
         # Completed renames retain the original name in the record.
         # Read the PDF using its new name when checking its evidence.
@@ -101,8 +103,8 @@ def create_review_table(
         else:
             source_filename = filename
 
-        if uses_ocr_evidence:
-            evidence_status = "Cited from first-page OCR"
+        if external_source:
+            evidence_status = external_source
             evidence_detail = ""
         else:
             # The existing try/except goes here, indented one level.
@@ -116,6 +118,7 @@ def create_review_table(
                     page["text"]
                     for page in document["pages"]
                 )
+                source_text += "\n" + "\n".join(document["embedded_publication"])
 
                 if uses_arxiv_year and not evidence:
                     evidence = extract_arxiv_stamp(
@@ -149,6 +152,9 @@ def create_review_table(
             rationale = f"The year in the proposed filename comes from {year_source.lower()}."
         else:
             rationale = "The proposal has no recorded year source."
+
+        for warning in verification.get("year_warnings") or []:
+            rationale += f" {warning}."
 
         rows.append({
             "filename": filename,

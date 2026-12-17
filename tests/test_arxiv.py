@@ -169,6 +169,16 @@ class TestArxivSubmissionYear(unittest.TestCase):
 
         self.assertEqual(extract_arxiv_stamp(document, "1705.04779"), stamp)
 
+    def test_extracts_identifier_from_stamp_beyond_the_header(self):
+        stamp = "arXiv:1706.03762v7  [cs.CL]  2 Aug 2023"
+        document = {
+            "filename": "paper.pdf",
+            "metadata": {},
+            "pages": [{"text": "Article text\n" * 20 + stamp}],
+        }
+
+        self.assertEqual(extract_arxiv_identifier(document), "1706.03762")
+
     def test_filename_alone_does_not_supply_arxiv_stamp_evidence(self):
         document = {
             "filename": "1705.04779.pdf",

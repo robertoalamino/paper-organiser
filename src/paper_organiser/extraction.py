@@ -28,6 +28,31 @@ def find_affiliation_marker_hints(page):
 
     return hints
 
+def find_embedded_publication(document):
+    """Return publication details that a publisher embedded in the PDF.
+
+    Creation and modification dates are left out because they describe the
+    file, and often postdate the paper.
+    """
+    details = []
+
+    kind, reference = document.xref_get_key(-1, "Info")
+    if kind == "xref":
+        info = int(reference.split()[0])
+        for key in ("Published", "Subject"):
+            kind, value = document.xref_get_key(info, key)
+            if kind == "string" and value.strip():
+                details.append(f"{key}: {' '.join(value.split())}")
+
+    for name, value in re.findall(
+        r"<prism:(coverDate|coverDisplayDate|publicationDate)[^>]*>([^<]+)<",
+        document.get_xml_metadata() or "",
+    ):
+        if value.strip():
+            details.append(f"{name}: {' '.join(value.split())}")
+
+    return details
+
 def extract_pdf_information(pdf_path, pages_to_extract=3):
     """Extract metadata and text from the first pages of a PDF.
 
@@ -73,6 +98,7 @@ def extract_pdf_information(pdf_path, pages_to_extract=3):
                 "title": metadata.get("title", ""),
                 "author": metadata.get("author", ""),
             },
+            "embedded_publication": find_embedded_publication(document),
             "pages": pages,
             "affiliation_marker_hints": (
                 find_affiliation_marker_hints(document[0]) if pages else []

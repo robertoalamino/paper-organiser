@@ -10,6 +10,9 @@ verification pass asks the model to cite source lines for publication-year
 claims. The library checks those references against the extracted text and
 applies rules for choosing the year used in the filename.
 
+On macOS and Linux you can use [GROBID](#use-grobid-instead-of-ollama)
+instead of Ollama. It needs no language model, Docker, or server.
+
 The folder workflow saves two files alongside your PDFs:
 
 - `paper_organiser_review.html` shows the proposed filenames, the type
@@ -56,6 +59,9 @@ Existing filenames following the convention are skipped. Their order
 numbers remain reserved.
 
 ## Quick start
+
+These steps use Ollama. To use GROBID, follow steps 2 and 3, then go to
+[Use GROBID instead of Ollama](#use-grobid-instead-of-ollama).
 
 ### 1. Install Python and Ollama
 
@@ -145,6 +151,62 @@ or apply renames, open a Python script or notebook and follow
 [Analyse a Folder](#analyse-a-folder) through the `analyse_folder()`
 call, using the same papers folder. That call reuses the saved results.
 Then follow [Review and Rename](#review-and-rename).
+
+## Use GROBID instead of Ollama
+
+[GROBID](https://github.com/grobidOrg/grobid) is a tool trained to read the
+titles, authors, and dates of academic papers. It runs on macOS and Linux.
+On Windows, use Ollama.
+
+From the Paper Organiser folder, run:
+
+```bash
+./.venv/bin/python -m pip install ".[grobid]"
+./.venv/bin/python examples/review_folder.py "/path/to/your papers" --backend grobid
+```
+
+The first run downloads Java 21 and GROBID and builds it, which takes
+several minutes and needs about 4 GB of free disk space. The finished
+installation is about 1.2 GB, in `.paper-organiser` in your home folder.
+Later runs work offline and take about 20 seconds to load. To install it somewhere
+else, set `PAPER_ORGANISER_GROBID_DIR` to a path without spaces.
+
+GROBID saves `paper_organiser_results_grobid.json` and
+`paper_organiser_review_grobid.html`, separate from the Ollama files, so
+you can run both on the same folder and compare the reports.
+
+In your own script, pass `backend="grobid"` to `analyse_folder()`. Run
+`python -m paper_organiser.grobid` once first to install GROBID.
+
+GROBID gives one date without saying whether it is a journal, online, or
+draft date, so its year rules are simpler:
+
+1. The original submission year for a paper with an arXiv stamp.
+2. The date GROBID finds.
+3. The year in a page-one publication line, such as a volume or copyright
+   line.
+4. The year the publisher embedded in the PDF.
+5. The year in an arXiv identifier used as the filename.
+6. A less certain page-one date, such as the dates of a conference.
+
+The report marks a paper `Year uncertain — check evidence` when its dates
+disagree or the year comes from step 6. Papers with no usable year get no
+proposed filename. GROBID needs a text layer, so image-only scans fail, and
+the OCR fallback works only with Ollama. See the
+[test results](docs/experiments/2026-12-15-grobid.md) for accuracy.
+
+### Check years online
+
+Add `--online-lookup`, or pass `online_lookup=True` to `analyse_folder()`,
+to check papers against [Crossref](https://www.crossref.org/). This is off
+by default because it sends each paper's DOI over the internet, or its
+title and first author when no DOI or year was found.
+
+A record is used only if its title and first author match the paper. It
+separates journal issue, online, and proceedings years, so the order in
+[Year selection](#year-selection) applies. Years found by title are marked
+uncertain, because they can belong to a reprint or a later version. These
+runs save their own results and report, with `_online` in the filenames.
 
 ## Analyse a Folder
 
@@ -317,7 +379,7 @@ PDF folder.
 
 ## Year selection
 
-After verification, Paper Organiser uses the first applicable year in
+With Ollama, after verification, Paper Organiser uses the first applicable year in
 this order:
 
 1. The journal issue year.

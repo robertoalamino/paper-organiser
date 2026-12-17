@@ -122,13 +122,14 @@ def _identifiers_in_text(text):
 
     return identifiers
 
-def extract_arxiv_stamp(document, identifier):
-    """Return a matching dated arXiv stamp from the first page, or None."""
+def _find_stamps(document):
+    """Return (line, identifier) pairs for dated arXiv stamps on page one."""
 
     pages = document.get("pages", [])
-    if not pages or not identifier:
-        return None
+    if not pages:
+        return []
 
+    stamps = []
     for line in pages[0].get("text", "").splitlines():
         stamp = re.fullmatch(
             r"arXiv\s*:\s*(?P<identifier>\S+)"
@@ -137,7 +138,19 @@ def extract_arxiv_stamp(document, identifier):
             line.strip(),
             flags=re.IGNORECASE,
         )
-        if stamp and _identifiers_in_text(stamp.group("identifier")) == {identifier}:
+        if stamp:
+            stamps.extend(
+                (line, identifier)
+                for identifier in _identifiers_in_text(stamp.group("identifier"))
+            )
+
+    return stamps
+
+def extract_arxiv_stamp(document, identifier):
+    """Return a matching dated arXiv stamp from the first page, or None."""
+
+    for line, stamped_identifier in _find_stamps(document):
+        if stamped_identifier == identifier:
             return line
 
     return None
@@ -145,9 +158,10 @@ def extract_arxiv_stamp(document, identifier):
 def extract_arxiv_identifier(document):
     """Find an arXiv identifier using conservative evidence.
 
-    Search the first 15 non-empty lines of page one and
-    embedded metadata. Use the filename as a fallback only
-    when its stem is itself a valid arXiv identifier.
+    Search the first 15 non-empty lines of page one, dated arXiv
+    stamps anywhere on page one, and embedded metadata. Use the
+    filename as a fallback only when its stem is itself a valid
+    arXiv identifier.
 
     Return None when evidence is conflicting or insufficient.
     """
@@ -166,6 +180,9 @@ def extract_arxiv_identifier(document):
         header_text = "\n".join(header_lines[:15])
 
     header_ids = _identifiers_in_text(header_text)
+
+    # The vertical stamp is often the last text extracted from the page.
+    header_ids.update(identifier for _, identifier in _find_stamps(document))
 
     metadata_ids = set()
     for field in ("title", "author"):

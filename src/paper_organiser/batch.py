@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from paper_organiser.analysis import analyse_pdf
+from paper_organiser.grobid import analyse_pdf_with_grobid, load_grobid
 from paper_organiser.naming import (
     CONVENTIONAL_NAME,
     collect_used_orders,
@@ -105,8 +106,15 @@ def analyse_folder(
     retry_failed=False,
     reanalyse=None,
     ocr_tessdata_path=None,
+    backend="ollama",
+    online_lookup=False,
 ):
     """Analyse PDFs and return filename proposals.
+
+    The backend is "ollama" or "grobid". GROBID ignores max_pages, model,
+    and timeout, and saves to its own checkpoint file by default. With
+    online_lookup, GROBID runs also check Crossref, which sends each
+    paper's DOI, or its title and first author, over the internet.
 
     When checkpoint_path is supplied, results are saved after each paper.
     A later call with the same folder and settings resumes from that file.
@@ -115,6 +123,15 @@ def analyse_folder(
     """
 
     directory = Path(directory).resolve()
+
+    if backend not in {"ollama", "grobid"}:
+        raise ValueError('backend must be "ollama" or "grobid"')
+
+    if backend == "grobid" and ocr_tessdata_path is not None:
+        raise ValueError("The OCR fallback is available only with Ollama.")
+
+    if backend != "grobid" and online_lookup:
+        raise ValueError("The online lookup is available only with GROBID.")
 
     if reanalyse is None:
         reanalyse = set()
@@ -146,9 +163,24 @@ def analyse_folder(
         "model": model,
         "timeout": timeout,
     }
+    default_checkpoint = "paper_organiser_results.json"
+
+    if backend == "grobid":
+        settings = {
+            "directory": str(directory),
+            "backend": "grobid",
+            "online_lookup": online_lookup,
+        }
+        default_checkpoint = (
+            "paper_organiser_results_grobid_online.json"
+            if online_lookup
+            else "paper_organiser_results_grobid.json"
+        )
+        # Report a missing installation once, before analysing any paper.
+        load_grobid()
 
     if checkpoint_path is None:
-        checkpoint_path = directory / "paper_organiser_results.json"
+        checkpoint_path = directory / default_checkpoint
     else:
         checkpoint_path = Path(checkpoint_path)
 
@@ -260,14 +292,19 @@ def analyse_folder(
         }
 
         try:
-            analysis = analyse_pdf(
-                pdf_path,
-                max_pages=max_pages,
-                model=model,
-                timeout=timeout,
-                 **ocr_options,
-                verify_years=True,
-            )
+            if backend == "grobid":
+                analysis = analyse_pdf_with_grobid(
+                    pdf_path, online_lookup=online_lookup
+                )
+            else:
+                analysis = analyse_pdf(
+                    pdf_path,
+                    max_pages=max_pages,
+                    model=model,
+                    timeout=timeout,
+                    **ocr_options,
+                    verify_years=True,
+                )
 
         except Exception as error:
             item["status"] = f"PDF analysis failed: {error}"
@@ -327,6 +364,8 @@ def analyse_folder(
                                 item["status"] = (
                                     "Draft year — check evidence"
                                 )
+                            elif verification.get("year_warnings"):
+                                item["status"] = "Year uncertain — check evidence"
                             else:
                                 item["status"] = "Check evidence"
 
